@@ -34,17 +34,25 @@ const int TOUCH_OFF_THRESHOLD = 60;
 
 // How long the solenoid stays open for one drop, in milliseconds.
 // Set this to whatever open time your valve is calibrated to.
-const unsigned long VALVE_OPEN_MS = 40;
+const unsigned long VALVE_OPEN_MS = 100;
 
 // The spout must read "released" continuously for this long before another
 // drop can be triggered. During a sustained hold, capacitive readings can dip
 // momentarily; this keeps a brief dropout from re-arming the trigger.
 // Set to 0 to re-arm the instant contact is lost.
-const unsigned long RELEASE_DEBOUNCE_MS = 100;
+const unsigned long RELEASE_DEBOUNCE_MS = 50;
 
-// Digital pins (both driven together).
-const int VALVE_PIN = 11;  //to valve relay
-const int OUT_PIN = 13; //to bonsai
+// Solenoid drive pin
+const int VALVE_PIN = 11;
+
+// TTL event outputs to Bonsai. LICK_TTL_PIN goes high for the duration of
+// spout contact (one clean pulse per lick); REWARD_TTL_PIN goes high for the
+// duration the valve is open (one pulse per drop delivered). Recording both
+// lets you verify in the data that a held spout produced many samples of
+// contact but only a single reward. Leave REWARD_TTL_PIN unconnected if you
+// only have one wire to Bonsai.
+const int LICK_TTL_PIN = A0;
+const int REWARD_TTL_PIN = 13;
 
 // ---------------------------------------------------------------------------
 // State
@@ -72,8 +80,8 @@ void setup() {
   //Set pinModes
   pinMode(LED_BUILTIN, OUTPUT);                                 //Red LED light for feedback
   pinMode(VALVE_PIN, OUTPUT);
-  pinMode(OUT_PIN, OUTPUT);
-  pinMode(A0,OUTPUT);
+  pinMode(LICK_TTL_PIN, OUTPUT);                                //For sending digital input to Bonsai
+  pinMode(REWARD_TTL_PIN, OUTPUT);
 
   //start touch sensor
   qt_4.begin();
@@ -85,21 +93,22 @@ void setup() {
 // Energize the solenoid and remember when, so loop() can close it on time.
 void openValve() {
   digitalWrite(VALVE_PIN, HIGH);
-  digitalWrite(OUT_PIN, HIGH);
   valveOpen = true;
   valveOpenedAt = millis();
 }
 
 void closeValve() {
   digitalWrite(VALVE_PIN, LOW);
-  digitalWrite(OUT_PIN, LOW);
   valveOpen = false;
 }
 
 void loop() {
   counter++;
   result = qt_4.measure();
-  analogWrite(A0, result);
+
+  // The raw touch value still goes out over serial for tuning and offline
+  // records. It is deliberately NOT copied to the DAC any more -- see the
+  // TTL writes below for what Bonsai receives.
   Serial.println(result);
   delay(10);
 
@@ -132,6 +141,12 @@ void loop() {
   if (valveOpen && (millis() - valveOpenedAt >= VALVE_OPEN_MS)) {
     closeValve();
   }
+
+  // Drive the event lines from the debounced state machine rather than from
+  // the raw sensor value, so Bonsai sees exactly one lick pulse per contact
+  // and one reward pulse per drop -- no matter how noisy the analog signal is.
+  digitalWrite(LICK_TTL_PIN, spoutTouched ? HIGH : LOW);
+  digitalWrite(REWARD_TTL_PIN, valveOpen ? HIGH : LOW);
 
   // Periodically re-baseline for sensor drift, but only while the spout is
   // clear, so a mouse resting on the spout can never be absorbed into the
