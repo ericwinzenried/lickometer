@@ -5,22 +5,27 @@
   drop per lick (edge-triggered: the mouse must break contact to earn
   another drop).
 
-  The OLED FeatherWing adds three screens, cycled with button A:
+  The OLED FeatherWing adds four screens:
     RUN    - normal operation; lick/reward counters and the current open time
     SET    - adjust valve open time (B = down, C = up); saved to flash on exit
     CAL    - open the valve CAL_REPS times so you can weigh what was dispensed
     CLEAN  - latch the valve open/closed so the solenoid can be flushed
 
+  Button A walks the main loop RUN -> CAL -> CLEAN -> RUN. SET sits off to the
+  side of RUN: press C on the RUN screen to open it, and A to save and come
+  straight back. That way editing the open time never dumps you somewhere else.
+
   Licks only dispense while on the RUN screen, so you cannot accidentally
   trigger a reward in the middle of a calibration or a cleaning run.
+
+  Bonsai gets one wire, on pin 13: it goes high for exactly the valve open time
+  on every reward delivered, and stays low during calibration and cleaning.
 
   Originally created  24 Nov 2010   modified 9 Apr 2012   by Tom Igoe
   Modified by Lex Kravitz Feb 2020
   Modified by Justin Wang Jun 2024
   Edge-triggered dispensing added 2026
   OLED UI, calibration and clean modes added 2026
-
-  This example code is in the public domain.
 
   ---------------------------------------------------------------------------
   Libraries to install (Arduino Library Manager)
@@ -70,7 +75,7 @@ const uint16_t DEFAULT_VALVE_OPEN_MS = 100;
 const uint16_t VALVE_OPEN_MIN_MS = 1;
 const uint16_t VALVE_OPEN_MAX_MS = 2000;
 const uint16_t VALVE_STEP_FINE = 1;
-const uint16_t VALVE_STEP_COARSE = 25;
+const uint16_t VALVE_STEP_COARSE = 5;
 
 // How often the touch sensor is sampled. The old sketch used delay(10) for
 // this, which also meant the valve could only be closed on a 10 ms grid --
@@ -98,19 +103,22 @@ const unsigned long CAL_INTERVAL_MS = 500;
 // Solenoid drive pin.
 const int VALVE_PIN = 11;
 
-// TTL event outputs to Bonsai. LICK_TTL_PIN goes high for the duration of
-// spout contact (one clean pulse per lick); REWARD_TTL_PIN goes high for the
-// duration the valve is open (one pulse per drop delivered). Recording both
-// lets you verify in the data that a held spout produced many samples of
-// contact but only a single reward. Leave REWARD_TTL_PIN unconnected if you
-// only have one wire to Bonsai.
-const int LICK_TTL_PIN = A0;
-const int REWARD_TTL_PIN = 13;
+// Single TTL event output to Bonsai. It goes high for exactly as long as the
+// solenoid is energized, so Bonsai's DigitalIn column is a direct record of
+// reward delivery: one pulse per drop, the same width as the valve open time.
+// Both edges are written in openValve()/closeValve() alongside the solenoid
+// pin, so the two lines are coincident to within a few microseconds rather
+// than being resampled on the 10 ms touch-sampling tick.
+//
+// Only real rewards are reported. Calibration and cleaning drive the valve
+// too, but they pass signalBonsai = false so a calibration run doesn't dump
+// 100 phantom rewards into your behavior file.
+const int BONSAI_TTL_PIN = 13;
 
 // Contact indicator LED. On the Feather M0, LED_BUILTIN *is* pin 13 -- the
-// same pin as REWARD_TTL_PIN -- so the old sketch had the LED and the reward
-// TTL fighting over one pin. Pin 8 is the Feather's other (green) LED, so the
-// indicator moves there and pin 13 is left as a clean TTL line.
+// same pin as the TTL output -- so the old sketch had the LED and the TTL
+// fighting over one pin. Pin 8 is the Feather's other (green) LED, so the
+// indicator lives there and pin 13 is left as a clean TTL line.
 const int LICK_LED_PIN = 8;
 
 // FeatherWing buttons. All three are active LOW and need the internal pullup.
@@ -289,15 +297,22 @@ void saveSettingsIfChanged() {
 // Valve control
 // ---------------------------------------------------------------------------
 
-// Energize the solenoid and remember when, so serviceValve() can close it on time.
-void openValve() {
+// Energize the solenoid and remember when, so serviceValve() can close it on
+// time. signalBonsai raises the TTL line in the same breath as the valve pin,
+// which is what makes the pulse Bonsai sees exactly as wide as the valve open.
+// Pass false for valve opens that are not rewards (calibration, cleaning).
+void openValve(bool signalBonsai) {
   digitalWrite(VALVE_PIN, HIGH);
+  if (signalBonsai) digitalWrite(BONSAI_TTL_PIN, HIGH);
   valveOpen = true;
   valveOpenedAt = millis();
 }
 
 void closeValve() {
   digitalWrite(VALVE_PIN, LOW);
+  // Unconditional: if the TTL was never raised this is a harmless no-op, and
+  // it guarantees the line can't be left stranded high by any exit path.
+  digitalWrite(BONSAI_TTL_PIN, LOW);
   valveOpen = false;
   valveLatched = false;
 }
@@ -320,11 +335,12 @@ void setup() {
 
   pinMode(LICK_LED_PIN, OUTPUT);
   pinMode(VALVE_PIN, OUTPUT);
-  pinMode(LICK_TTL_PIN, OUTPUT);
-  pinMode(REWARD_TTL_PIN, OUTPUT);
+  pinMode(BONSAI_TTL_PIN, OUTPUT);
 
-  // Make sure the solenoid is de-energized before anything else runs.
+  // Make sure the solenoid is de-energized and Bonsai sees a clean low before
+  // anything else runs.
   digitalWrite(VALVE_PIN, LOW);
+  digitalWrite(BONSAI_TTL_PIN, LOW);
 
   pinMode(BUTTON_A, INPUT_PULLUP);
   pinMode(BUTTON_B, INPUT_PULLUP);
@@ -378,7 +394,7 @@ void sampleTouch() {
       // is under manual control, and a stray touch there would either corrupt
       // a calibration count or fire the valve while you are handling it.
       if (mode == MODE_RUN && !valveOpen) {
-        openValve();
+        openValve(true);              // true: this one is a reward, tell Bonsai
         rewardCount++;
       }
     }
@@ -392,11 +408,9 @@ void sampleTouch() {
     }
   }
 
-  // Drive the event lines from the debounced state machine rather than from
-  // the raw sensor value, so Bonsai sees exactly one lick pulse per contact
-  // and one reward pulse per drop -- no matter how noisy the analog signal is.
-  digitalWrite(LICK_TTL_PIN, spoutTouched ? HIGH : LOW);
-  digitalWrite(REWARD_TTL_PIN, valveOpen ? HIGH : LOW);
+  // Nothing to do for the TTL line here: it is driven directly by
+  // openValve()/closeValve(), so its pulse width matches the solenoid exactly
+  // instead of being rounded to this 10 ms sampling tick.
 
   // Periodically re-baseline for sensor drift, but only while the spout is
   // clear, so a mouse resting on the spout can never be absorbed into the
@@ -443,7 +457,7 @@ void serviceCalibration() {
       stopCalibration(true);
       return;
     }
-    openValve();
+    openValve(false);               // false: calibration opens are not rewards
     calLastOpenAt = now;
     calCount++;
     needsRedraw = true;
@@ -454,8 +468,10 @@ void serviceCalibration() {
 // Button handling per screen
 // ---------------------------------------------------------------------------
 
-// Advance to the next screen, cleaning up whatever the current one was doing.
-void nextMode() {
+// Leave the current screen, cleaning up whatever it was doing, and land on
+// `next`. All screen changes go through here so no screen can be abandoned
+// with a calibration half-run or the solenoid still energized.
+void goToMode(Mode next) {
   switch (mode) {
     case MODE_SET:
       // Leaving the SET screen is what commits the new open time to flash.
@@ -473,8 +489,20 @@ void nextMode() {
       break;
   }
 
-  mode = (Mode)((mode + 1) % 4);
+  mode = next;
   needsRedraw = true;
+}
+
+// Where button A goes from each screen. RUN, CAL and CLEAN form the main loop;
+// SET is a detour off RUN, so A returns there rather than continuing onward.
+Mode modeAfterButtonA() {
+  switch (mode) {
+    case MODE_RUN:   return MODE_CAL;
+    case MODE_CAL:   return MODE_CLEAN;
+    case MODE_CLEAN: return MODE_RUN;
+    case MODE_SET:   return MODE_RUN;
+  }
+  return MODE_RUN;
 }
 
 // Nudge the open time, clamping to the configured range.
@@ -491,19 +519,23 @@ void handleButtons() {
   updateButton(btnB);
   updateButton(btnC);
 
-  // Button A always means "next screen", from every screen.
+  // Button A always means "leave this screen", from every screen.
   if (btnA.pressedEvent) {
-    nextMode();
+    goToMode(modeAfterButtonA());
     return;                 // don't let the same press act on the new screen
   }
 
   switch (mode) {
     case MODE_RUN:
-      // B resets the session counters; C is unused here.
+      // B resets the session counters; C opens the open-time editor.
       if (btnB.pressedEvent) {
         lickCount = 0;
         rewardCount = 0;
         needsRedraw = true;
+      }
+      if (btnC.pressedEvent) {
+        goToMode(MODE_SET);
+        return;
       }
       break;
 
@@ -548,7 +580,7 @@ void handleButtons() {
         if (valveOpen) {
           closeValve();
         } else {
-          openValve();
+          openValve(false);         // false: flushing is not a reward
           valveLatched = true;
         }
         needsRedraw = true;
@@ -597,7 +629,7 @@ void drawRunScreen() {
   // A filled marker in the corner while the spout is being touched.
   if (spoutTouched) display.fillCircle(120, 20, 5, SH110X_WHITE);
 
-  drawFooter("A:next  B:zero");
+  drawFooter("A:mode B:zero C:time");
 }
 
 void drawSetScreen() {
@@ -615,7 +647,7 @@ void drawSetScreen() {
     display.print("unsaved");
   }
 
-  drawFooter("A:save  B:-  C:+");
+  drawFooter("A:save+run B:- C:+");
 }
 
 void drawCalScreen() {
@@ -651,7 +683,7 @@ void drawCalScreen() {
     display.print("Weigh, divide by ");
     display.print(CAL_REPS);
 
-    drawFooter("A:next  C:run again");
+    drawFooter("A:mode C:run again");
   } else {
     display.setTextSize(1);
     display.setCursor(0, 30);
@@ -659,7 +691,7 @@ void drawCalScreen() {
     display.setCursor(0, 40);
     display.print("under the spout.");
 
-    drawFooter("A:next  C:start");
+    drawFooter("A:mode  C:start");
   }
 }
 
@@ -671,7 +703,10 @@ void drawCleanScreen() {
     display.fillRect(0, 16, 128, 24, SH110X_WHITE);
     display.setTextColor(SH110X_BLACK);
     display.setTextSize(2);
-    display.setCursor(10, 20);
+    // "VALVE OPEN" is 10 characters, and size-2 text is 12 px wide per
+    // character, so the string is 120 px of the 128 px width. x = 4 centers it
+    // with 4 px to spare; anything larger runs off the right edge.
+    display.setCursor(4, 20);
     display.print("VALVE OPEN");
     display.setTextColor(SH110X_WHITE);
 
@@ -689,7 +724,7 @@ void drawCleanScreen() {
     display.setCursor(0, 44);
     display.print("flushing the line.");
 
-    drawFooter("A:next  C:open");
+    drawFooter("A:run  C:open");
   }
 }
 
