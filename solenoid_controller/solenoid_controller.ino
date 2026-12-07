@@ -24,17 +24,18 @@
   Triggers only dispense while on the RUN screen, so a lick on the spout can't
   fire the valve in the middle of a calibration or a cleaning run.
 
-  Bonsai gets one wire per solenoid board, on pin 13: it goes high for exactly
-  the valve open time on every reward delivered by THIS valve, and stays low
-  during calibration and cleaning. With two boards, Bonsai therefore sees
-  which solenoid delivered each reward.
+  Bonsai gets one wire per solenoid board, on A3: it goes high when this valve
+  opens on a reward and stays high for the valve open time (stretched to at
+  least BONSAI_MIN_PULSE_MS so a camera-frame-sampled input can't miss it).
+  It stays low during calibration and cleaning. Licks go to Bonsai on their
+  own wire from the lick detector.
 
   ---------------------------------------------------------------------------
   Wiring (all three boards MUST share a ground)
   ---------------------------------------------------------------------------
     pin 10  <- trigger wire from the lick detector (its pin 10 for A, 12 for B)
     pin 11  -> solenoid driver
-    pin 13  -> Bonsai TTL input
+    A3      -> Bonsai input for this valve
     GND     -> lick detector GND
 
   ---------------------------------------------------------------------------
@@ -108,9 +109,15 @@ const int TRIGGER_IN_PIN = 10;
 // Solenoid drive pin.
 const int VALVE_PIN = 11;
 
-// Single TTL event output to Bonsai: high for exactly as long as the solenoid
-// is energized on a reward. Calibration and cleaning do not raise it.
-const int BONSAI_TTL_PIN = 13;
+// Reward line to Bonsai. Rises in the same instant as the valve pin, so the
+// rising edge is the moment the valve opened.
+const int BONSAI_TTL_PIN = A3;
+
+// Bonsai samples its inputs once per camera frame, so a valve open shorter
+// than a frame could fall between two frames and be missed. The TTL is held
+// high for at least this long (50 ms is one frame at 20 fps). For open times
+// at or above this, the TTL width equals the valve open time exactly.
+const unsigned long BONSAI_MIN_PULSE_MS = 50;
 
 // FeatherWing buttons. All three are active LOW and need the internal pullup.
 // Note: on a Feather M0, pin 9 is also the battery-voltage divider (A7). The
@@ -159,6 +166,11 @@ volatile bool valveOpen = false;
 volatile bool valveLatched = false;       // CLEAN screen: held open, no timeout
 volatile uint32_t valveOpenedAtUs = 0;
 volatile uint32_t valveOpenDurationUs = 0;
+
+// Bonsai TTL state. Timed separately from the valve because it may be
+// stretched past the valve close (see BONSAI_MIN_PULSE_MS).
+volatile bool ttlHigh = false;
+volatile uint32_t ttlDurationUs = 0;
 
 // Session counters, shown on the RUN screen. "Triggers" counts every pulse
 // received on the RUN screen; "Rewards" counts the ones that actually opened
@@ -286,6 +298,8 @@ void saveSettingsIfChanged() {
 // disabled, so the three callers can never interleave. The PRIMASK save/
 // restore makes these helpers safe to call from inside an interrupt, too.
 
+// signalBonsai raises the Bonsai TTL in the same breath as the valve pin.
+// Pass false for valve opens that are not rewards (calibration, cleaning).
 void openValve(bool signalBonsai) {
   uint32_t primask = __get_PRIMASK();
   __disable_irq();
@@ -294,6 +308,10 @@ void openValve(bool signalBonsai) {
   valveOpen = true;
   valveOpenedAtUs = micros();
   valveOpenDurationUs = (uint32_t)valveOpenMs * 1000UL;
+  if (signalBonsai) {
+    ttlHigh = true;
+    ttlDurationUs = max(valveOpenDurationUs, (uint32_t)(BONSAI_MIN_PULSE_MS * 1000UL));
+  }
   __set_PRIMASK(primask);
 }
 
@@ -301,24 +319,29 @@ void closeValve() {
   uint32_t primask = __get_PRIMASK();
   __disable_irq();
   digitalWrite(VALVE_PIN, LOW);
-  // Unconditional: guarantees the TTL can't be left stranded high.
-  digitalWrite(BONSAI_TTL_PIN, LOW);
   valveOpen = false;
   valveLatched = false;
   __set_PRIMASK(primask);
 }
 
-// Close the valve once its open time has elapsed.
+// Close the valve once its open time has elapsed, and drop the Bonsai TTL once
+// its (possibly stretched) width has elapsed.
 void serviceValve() {
   uint32_t primask = __get_PRIMASK();
   __disable_irq();
-  if (valveOpen && !valveLatched) {
+  if ((valveOpen && !valveLatched) || ttlHigh) {
     // Signed comparison on purpose: inside the SysTick handler micros() can
     // read up to ~1 ms behind, which may put "now" slightly BEFORE a valve
     // that was just opened. Unsigned, that would wrap to a huge elapsed time
     // and close the valve instantly; signed, it is just a small negative.
     int32_t elapsedUs = (int32_t)(micros() - valveOpenedAtUs);
-    if (elapsedUs >= (int32_t)valveOpenDurationUs) closeValve();
+    if (valveOpen && !valveLatched && elapsedUs >= (int32_t)valveOpenDurationUs) {
+      closeValve();
+    }
+    if (ttlHigh && elapsedUs >= (int32_t)ttlDurationUs) {
+      digitalWrite(BONSAI_TTL_PIN, LOW);
+      ttlHigh = false;
+    }
   }
   __set_PRIMASK(primask);
 }
