@@ -23,6 +23,12 @@ All three boards send their own TTL line via BNC cable.
 | 2 | [6-pin chip socket](https://www.digikey.com/en/products/detail/te-connectivity-amp-connectors/1-2199298-1/5022037) | Holds each relay on its breakout board |
 | 2 | [3-pin power switch (SK12D07VG3)](https://www.amazon.com/dp/B0FHQ4PT53) | Power switch on each breakout board |
 
+### 3D-printed parts
+
+| Qty | Part | Used for |
+|---|---|---|
+| 1 | [3D print design (Onshape)](https://cad.onshape.com/documents/2dba347d67691f8e1bcea292/w/1ed16729ecf5e04493496fe1/e/f608d586cdda793b70db6b57) | Printed parts for the rig |
+
 ### Fluidics
 
 | Qty | Part | Used for |
@@ -63,7 +69,7 @@ flowchart LR
     DB["Solenoid driver B"]
     VA[["Valve A"]]
     VB[["Valve B"]]
-    BNC[("BNC<br/>3 TTL inputs")]
+    BNC[("<b>Computer</b><br/>3 BNC inputs")]
 
     spout -- "capacitive touch → A2" --> LD
     LD -- "D10 → D10<br/>trigger A" --> SA
