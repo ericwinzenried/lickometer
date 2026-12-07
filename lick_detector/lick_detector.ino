@@ -16,7 +16,7 @@
   ---------------------------------------------------------------------------
   Bonsai: three separate lines, one from each M0
   ---------------------------------------------------------------------------
-    lick detector pin 13   one LICK_PULSE_MS pulse on EVERY lick, in every
+    lick detector pin A5   one LICK_PULSE_MS pulse on EVERY lick, in every
                            trial state (waiting, delay, timeout, valve open)
     solenoid board A, A3   high while valve A is open on a reward
     solenoid board B, A3   high while valve B is open on a reward
@@ -28,7 +28,7 @@
   ---------------------------------------------------------------------------
     this board pin 10  ->  solenoid board A, pin 10
     this board pin 12  ->  solenoid board B, pin 10
-    this board pin 13  ->  Bonsai lick input (the Feather's red LED also flashes)
+    this board pin A5  ->  Bonsai lick input (the Feather's red LED also flashes)
     this board GND     ->  GND of both solenoid boards and of Bonsai's input
     A2                 ->  spout
     A1                 ->  leave unconnected (random seed)
@@ -119,7 +119,7 @@ const int TRIGGER_PIN_B = 12;
 
 // Lick line to Bonsai. On the Feather M0 this is also the red LED, so you can
 // watch the pulses.
-const int BONSAI_TTL_PIN = 13;
+const int BONSAI_TTL_PIN = A5;
 
 // Contact indicator LED (the Feather's green LED). Mirrors touch at all times,
 // including licks that are ignored during DELAY and TIMEOUT.
