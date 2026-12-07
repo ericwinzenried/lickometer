@@ -10,6 +10,47 @@ All three boards send their own TTL line via BNC cable.
 | [`lick_detector/`](lick_detector/lick_detector.ino) | The spout board | Senses licks, runs the trials, triggers a solenoid board, reports every lick |
 | [`solenoid_controller/`](solenoid_controller/solenoid_controller.ino) | **Both** valve boards | Opens its valve when triggered, holds the valve's open time and calibration, reports each reward |
 
+## Parts list
+
+### Electronics
+
+| Qty | Part | Used for |
+|---|---|---|
+| 3 | [Adafruit Feather M0 Adalogger](https://www.adafruit.com/product/2796) | Lick detector and the two solenoid boards |
+| 2 | [Adafruit FeatherWing OLED - 128x64 OLED Add-on For Feather - STEMMA QT / Qwiic](https://www.adafruit.com/product/4650) | Screen and buttons on each solenoid board |
+| 2 | [Breakout board (OSH Park)](https://oshpark.com/shared_projects/LoxoiB0y) | One per solenoid board, carries the relay |
+| 2 | [LCA715 solid-state relay](https://www.digikey.com/en/products/detail/ixys-integrated-circuits-division/LCA715/1973278) | Switches power to each solenoid |
+| 2 | [6-pin chip socket](https://www.digikey.com/en/products/detail/te-connectivity-amp-connectors/1-2199298-1/5022037) | Holds each relay on its breakout board |
+| 2 | [3-pin power switch (SK12D07VG3)](https://www.amazon.com/dp/B0FHQ4PT53) | Power switch on each breakout board |
+
+### Fluidics
+
+| Qty | Part | Used for |
+|---|---|---|
+| 2 | Solenoid valve | One per reward line |
+| 2 | 10 mL syringe | Reservoir for each valve |
+| — | Tubing (various) | Syringe to valve to spout |
+| 2 | Tubing to luer lock adapter | Connects tubing to the needles |
+| 2 | [Blunt 45° dispensing needle](https://www.amazon.com/dp/B0BZL39NPQ) | The spout outlets |
+
+### Power
+
+| Qty | Part | Used for |
+|---|---|---|
+| 1 | 1-cell battery with 2-pin JST connector | Lick detector |
+| 2 | 2-cell battery with 2-pin JST connector | Solenoid boards |
+
+### Cables and connectors
+
+| Qty | Part | Used for |
+|---|---|---|
+| 2 | Right-angle 2-pin JST connector | Breakout boards |
+| 2 | 2-pin JST connector | Breakout boards |
+| 2 | Male-to-male 2-pin JST cable | Breakout board connections |
+| 2 | Solenoid pin to JST pin board | Connects each solenoid to its JST cable |
+| 3 | BNC pigtail | The three TTL outputs (lick, reward A, reward B) |
+| — | Wire (various) | Connections between boards |
+
 ## How everything is connected
 
 ```mermaid
