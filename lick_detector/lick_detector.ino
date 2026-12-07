@@ -28,7 +28,7 @@
   ---------------------------------------------------------------------------
     this board pin 10  ->  solenoid board A, pin 10
     this board pin 12  ->  solenoid board B, pin 10
-    this board pin A5  ->  Bonsai lick input (the Feather's red LED also flashes)
+    this board pin A5  ->  Bonsai lick input
     this board GND     ->  GND of both solenoid boards and of Bonsai's input
     A2                 ->  spout
     A1                 ->  leave unconnected (random seed)
@@ -117,8 +117,7 @@ static_assert(LICK_PULSE_MS < RELEASE_DEBOUNCE_MS,
 const int TRIGGER_PIN_A = 10;
 const int TRIGGER_PIN_B = 12;
 
-// Lick line to Bonsai. On the Feather M0 this is also the red LED, so you can
-// watch the pulses.
+// Lick line to Bonsai.
 const int BONSAI_TTL_PIN = A5;
 
 // Contact indicator LED (the Feather's green LED). Mirrors touch at all times,
