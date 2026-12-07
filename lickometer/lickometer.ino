@@ -24,8 +24,7 @@
   Originally created  24 Nov 2010   modified 9 Apr 2012   by Tom Igoe
   Modified by Lex Kravitz Feb 2020
   Modified by Justin Wang Jun 2024
-  Edge-triggered dispensing added 2026
-  OLED UI, calibration and clean modes added 2026
+  Edge-triggered dispensing, OLED UI, calibration and clean modes added 2026
 
   ---------------------------------------------------------------------------
   Libraries to install (Arduino Library Manager)
